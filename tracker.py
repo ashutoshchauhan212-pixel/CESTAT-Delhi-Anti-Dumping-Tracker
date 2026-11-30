@@ -106,16 +106,18 @@ def captcha_inputs(page):
 
 def click_search(page):
     # The CESTAT page has one visible SEARCH control beside the date field.
-    btn = page.get_by_role("button", name=re.compile(r"^\s*search\s*$", re.I))
-    if btn.count():
-        btn.first.click(timeout=10000)
-        return
-    link_or_input = page.locator(
-        'input[type="submit"][value*="search" i], button:has-text("SEARCH"), a:has-text("SEARCH")'
-    ).filter(visible=True)
-    if link_or_input.count():
-        link_or_input.first.click(timeout=10000)
-        return
+    candidates = [
+        page.get_by_role("button", name=re.compile(r"^\s*search\s*$", re.I)),
+        page.locator('input[type="submit"][value*="search" i]'),
+        page.locator('button:has-text("SEARCH")'),
+        page.locator('a:has-text("SEARCH")'),
+    ]
+    for candidate in candidates:
+        for i in range(candidate.count()):
+            item = candidate.nth(i)
+            if item.is_visible():
+                item.click(timeout=10000)
+                return
     raise RuntimeError("Could not find the visible SEARCH control on the CESTAT Cause List form.")
 
 def wait_for_requested_date(page, date_value: str):
