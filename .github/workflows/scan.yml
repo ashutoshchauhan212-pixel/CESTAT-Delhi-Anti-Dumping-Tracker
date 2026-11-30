@@ -1,17 +1,13 @@
 name: Scan CESTAT Anti-Dumping Bench
 
+# Manual only: this workflow runs only when explicitly started from GitHub Actions.
 on:
-  push:
-    paths:
-      - 'tracker.py'
   workflow_dispatch:
     inputs:
       months:
         description: Look-back period in calendar months
         required: false
         default: "1"
-  schedule:
-    - cron: "30 3 * * *" # 09:00 IST daily
 
 permissions:
   contents: write
