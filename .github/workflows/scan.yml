@@ -10,7 +10,7 @@ on:
       months:
         description: Look-back period in calendar months
         required: false
-        default: "6"
+        default: "1"
   schedule:
     - cron: "30 3 * * *" # 09:00 IST daily
 
@@ -20,7 +20,7 @@ permissions:
 jobs:
   scan:
     runs-on: ubuntu-latest
-    timeout-minutes: 90
+    timeout-minutes: 25
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
@@ -34,7 +34,7 @@ jobs:
         run: python -m py_compile tracker.py
       - name: Scan official Delhi cause lists
         env:
-          MONTHS: ${{ inputs.months || '6' }}
+          MONTHS: ${{ inputs.months || '1' }}
         run: python tracker.py --months "$MONTHS" --verbose
       - name: Publish reports in repository
         if: success()
