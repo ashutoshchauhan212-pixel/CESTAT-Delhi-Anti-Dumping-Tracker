@@ -19,9 +19,13 @@ python -m pip install -r requirements.txt
 python tracker.py --months 6 --verbose
 ```
 
+## Live dashboard
+
+The public dashboard is published with GitHub Pages: https://ashutoshchauhan212-pixel.github.io/CESTAT-Delhi-Anti-Dumping-Tracker/. It displays the latest published CSV report, supports searching the entries, and provides Excel/CSV downloads. The dashboard is deployed after a manual scan completes successfully.
+
 ## GitHub Actions
 
-The workflow runs daily at 09:00 IST and can also be started manually under **Actions → Scan CESTAT Anti-Dumping Bench**. The workflow also publishes the latest `anti_dumping_bench_dates.xlsx` and `anti_dumping_bench_dates.csv` directly into the repository's `results/` folder. Open the **Code** tab → `results/` to view or download them. A ZIP artifact is also attached to the workflow run.
+The scan workflow is manual-only. Start it under **Actions → Scan CESTAT Anti-Dumping Bench** and choose the number of complete calendar months. It publishes the latest `anti_dumping_bench_dates.xlsx` and `anti_dumping_bench_dates.csv` into `results/`, then deploys the dashboard. A ZIP artifact is also attached to the workflow run.
 
 ## Verification
 
