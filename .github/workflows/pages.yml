@@ -36,6 +36,7 @@ jobs:
           cp index.html site/index.html
           if [ -f results/anti_dumping_bench_dates.csv ]; then cp results/anti_dumping_bench_dates.csv site/results/; fi
           if [ -f results/anti_dumping_bench_dates.xlsx ]; then cp results/anti_dumping_bench_dates.xlsx site/results/; fi
+          if [ -d results/pdfs ]; then cp -R results/pdfs site/results/; fi
       - name: Upload Pages artifact
         uses: actions/upload-pages-artifact@v3
         with:
