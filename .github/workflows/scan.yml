@@ -28,7 +28,7 @@ jobs:
         run: python -m playwright install --with-deps chromium
       - name: Scan official Delhi cause lists
         env:
-          MONTHS: \${{ inputs.months || '6' }}
+          MONTHS: ${{ inputs.months || '6' }}
         run: python tracker.py --months "$MONTHS" --verbose
       - name: Upload Excel and CSV report
         if: always()
