@@ -192,11 +192,14 @@ def run_scan(months: int) -> list[Match]:
             current += timedelta(days=1)
             time.sleep(0.15)
         browser.close()
-    # De-duplicate by date and PDF URL.
+    # De-duplicate matching visible rows; no PDF is opened or downloaded.
     unique = {}
     for r in results:
-        unique[(r.cause_list_date, r.pdf_url)] = r
-    return sorted(unique.values(), key=lambda x: (datetime.strptime(x.cause_list_date, "%d-%m-%Y"), x.serial_no))
+        unique[(r.cause_list_date, r.bench_selected, r.bench_type, r.serial_no)] = r
+    return sorted(
+        unique.values(),
+        key=lambda x: (datetime.strptime(x.cause_list_date, "%d-%m-%Y"), x.serial_no),
+    )
 
 def write_output(rows: list[Match], months: int):
     OUT.mkdir(exist_ok=True)
@@ -208,13 +211,9 @@ def write_output(rows: list[Match], months: int):
     wb = Workbook()
     ws = wb.active
     ws.title = "Delhi Anti Dumping"
-    ws.append(["Cause List Date", "Bench", "Bench Type", "Sr. No.", "Uploaded Date Time", "Official PDF Link"])
+    ws.append(["Cause List Date", "Bench", "Bench Type", "Sr. No.", "Uploaded Date Time"])
     for r in rows:
-        ws.append([r.cause_list_date, r.bench_selected, r.bench_type, r.serial_no, r.uploaded_date_time, r.pdf_url])
-        cell = ws.cell(ws.max_row, 6)
-        if r.pdf_url.startswith("http"):
-            cell.hyperlink = r.pdf_url
-            cell.style = "Hyperlink"
+        ws.append([r.cause_list_date, r.bench_selected, r.bench_type, r.serial_no, r.uploaded_date_time])
     ws.freeze_panes = "A2"
     ws.auto_filter.ref = ws.dimensions
     for c in ws[1]:
