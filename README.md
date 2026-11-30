@@ -1,6 +1,6 @@
 # CESTAT Delhi — Anti-Dumping Bench Tracker
 
-A Python project that searches the official CESTAT daily cause-list form date-by-date for the Delhi / New Delhi Bench and identifies rows whose Bench Type is Anti Dumping / Anti-Dumping. It records the cause-list date, selected Bench, serial number, upload date/time and linked PDF URL.
+A Python project that searches the official CESTAT daily cause-list form date-by-date for the Delhi / New Delhi Bench and identifies rows whose Bench Type is Anti Dumping / Anti-Dumping. It records the cause-list date, selected Bench, Bench Type, serial number and upload date/time. It does not open or download cause-list PDFs.
 
 ## Important limitation
 
@@ -10,7 +10,7 @@ Sources: [CESTAT notices/reports](https://cestat.gov.in/noticestatus), [cause li
 
 ## Output
 
-Each run creates `output/anti_dumping_bench_dates.csv`, `output/anti_dumping_bench_dates.xlsx`, and `output/source_documents/` containing downloaded source PDFs where publicly linked. The six-month scan covers complete calendar months (for a run ending 30 November 2026: 1 June–30 November 2026).
+Each run creates `output/anti_dumping_bench_dates.csv` and `output/anti_dumping_bench_dates.xlsx`. The scanner reads only the visible cause-list table rows and records rows whose Bench Type is Anti-Dumping (case- and separator-insensitive). It does not download PDFs. The six-month scan covers complete calendar months (for a run ending 30 November 2026: 1 June–30 November 2026).
 
 ## Run locally
 
@@ -25,4 +25,4 @@ The workflow runs daily at 09:00 IST and can also be started manually under **Ac
 
 ## Verification
 
-Matches are extracted from official daily cause-list rows. Open each linked original PDF to verify the listing. Review `monitor.log` in the artifact: dates reported as failed or unverified must not be treated as confirmed no-match dates.
+Matches are extracted from official daily cause-list rows. The report is based on the Bench Type displayed in the official cause-list table. Review `monitor.log` in the artifact: dates reported as failed or unverified must not be treated as confirmed no-match dates.
