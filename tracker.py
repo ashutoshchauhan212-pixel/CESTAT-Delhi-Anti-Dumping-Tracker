@@ -193,51 +193,58 @@ def run_scan(months: int) -> list[Match]:
     start = six_month_start(end, months)
     logging.info("Scanning %s through %s", start, end)
     results: list[Match] = []
+    consecutive_failures = 0
     with sync_playwright() as p:
         browser = p.chromium.launch(headless=True)
         context = browser.new_context()
         page = context.new_page()
-        page.set_default_timeout(20000)
-        page.goto(URL, wait_until="domcontentloaded", timeout=60000)
-        page.wait_for_timeout(2000)
-        sel, labels, delhi_labels = find_bench_select(page)
-        selected = choose_delhi(sel, labels, delhi_labels)
-        logging.info("Selected official Bench option: %s", selected)
-        dinput = date_input(page)
-        captcha = captcha_inputs(page)
-        if captcha:
-            logging.warning("A CAPTCHA input is present on the page. Will try the search without filling it, as requested.")
+        page.set_default_timeout(10000)
         current = start
         while current <= end:
             date_value = current.strftime("%d-%m-%Y")
-            stage = "fill date"
+            stage = "open official form"
             try:
-                dinput.fill(date_value, timeout=5000)
+                # Start each date from a clean form. CESTAT may replace the
+                # form DOM after SEARCH; never retain locators across dates.
+                page.goto(URL, wait_until="domcontentloaded", timeout=45000)
+                page.wait_for_timeout(900)
+                stage = "select Delhi bench"
+                sel, labels, delhi_labels = find_bench_select(page)
+                selected = choose_delhi(sel, labels, delhi_labels)
+                stage = "locate date input"
+                dinput = date_input(page)
+                if not dinput.is_visible() or not dinput.is_enabled():
+                    raise RuntimeError("Freshly located cause-list date field is not visible/enabled.")
+                stage = "fill date"
+                dinput.fill(date_value, timeout=8000)
                 dinput.press("Tab", timeout=5000)
                 stage = "click SEARCH"
                 click_search(page)
-                stage = "wait for matching result heading"
-                # Wait for the result heading for THIS submitted date. Do not
-                # wait for network-idle: CESTAT's page may keep background
-                # requests open even after the visible result table is ready.
+                stage = "verify result heading"
                 wait_for_requested_date(page, date_value)
                 body = clean(page.locator("body").inner_text()).casefold()
                 if any(term in body for term in ("invalid captcha", "captcha is required", "please enter captcha", "enter captcha code")):
                     raise RuntimeError("CESTAT is requesting CAPTCHA validation; this date cannot be verified automatically.")
+                stage = "inspect visible result table"
                 tables = page.locator("table")
                 if not tables.count():
                     raise RuntimeError("No cause-list table was rendered for the requested date.")
                 found = extract_matches(page, selected, current)
-                logging.info("%s: %d Anti-Dumping row(s) found", date_value, len(found))
+                logging.info("%s: VERIFIED; %d Anti-Dumping row(s) found", date_value, len(found))
                 results.extend(found)
+                consecutive_failures = 0
             except PlaywrightTimeout as exc:
-                logging.warning("%s: timeout during %s; date not verified: %s", date_value, stage, exc)
+                consecutive_failures += 1
+                logging.warning("%s: timeout during %s; date NOT VERIFIED: %s", date_value, stage, exc)
             except Exception as exc:
-                logging.warning("%s: failure during %s; date not verified: %s", date_value, stage, exc)
+                consecutive_failures += 1
+                logging.warning("%s: failure during %s; date NOT VERIFIED: %s", date_value, stage, exc)
+            if consecutive_failures >= 3:
+                logging.error("Stopping after 3 consecutive unverified dates. Remaining dates were NOT scanned.")
+                break
             current += timedelta(days=1)
-            time.sleep(0.15)
+            time.sleep(0.2)
         browser.close()
-    # De-duplicate matching visible rows; no PDF is opened or downloaded.
     unique = {}
     for r in results:
         unique[(r.cause_list_date, r.bench_selected, r.bench_type, r.serial_no)] = r
@@ -299,7 +306,7 @@ def write_output(rows: list[Match], months: int):
 
 def main():
     ap = argparse.ArgumentParser()
-    ap.add_argument("--months", type=int, default=6)
+    ap.add_argument("--months", type=int, default=1)
     ap.add_argument("--verbose", action="store_true")
     args = ap.parse_args()
     if not 1 <= args.months <= 36:
