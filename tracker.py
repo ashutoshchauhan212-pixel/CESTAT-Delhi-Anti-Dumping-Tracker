@@ -8,6 +8,7 @@ than inventing an empty result.
 """
 from __future__ import annotations
 import argparse, csv, logging, re, sys, time
+from urllib.parse import urljoin
 from dataclasses import asdict, dataclass
 from datetime import date, datetime, timedelta
 from pathlib import Path
@@ -28,6 +29,7 @@ class Match:
     bench_type: str
     serial_no: str
     uploaded_date_time: str
+    pdf_link: str
 
 def year_start(end: date) -> date:
     # Scan from 1 January of the current year through the current date.
@@ -186,6 +188,46 @@ def wait_for_requested_date(page, date_value: str):
         "this date is unverified, not a confirmed no-match."
     )
 
+
+def download_cause_list_pdf(page, row, d: date) -> str:
+    """Download the official PDF linked from a matching cause-list row."""
+    OUT.mkdir(exist_ok=True)
+    pdf_dir = OUT / "pdfs"
+    pdf_dir.mkdir(exist_ok=True)
+    filename = f"cestat-delhi-cause-list-{d.isoformat()}.pdf"
+    target = pdf_dir / filename
+    if target.exists() and target.stat().st_size > 100:
+        return f"pdfs/{filename}"
+
+    anchors = row.locator("a")
+    candidates = []
+    for ai in range(anchors.count()):
+        anchor = anchors.nth(ai)
+        href = clean(anchor.get_attribute("href") or "")
+        label = clean(anchor.inner_text())
+        onclick = clean(anchor.get_attribute("onclick") or "")
+        if href and href not in ("#", "javascript:void(0)"):
+            candidates.append((href, label, onclick))
+    candidates.sort(key=lambda x: 0 if ("pdf" in (x[0] + " " + x[1] + " " + x[2]).lower() or "download" in (x[1] + " " + x[2]).lower()) else 1)
+    for href, label, onclick in candidates:
+        absolute = urljoin(page.url, href)
+        try:
+            response = page.request.get(absolute, timeout=30000)
+            if not response.ok:
+                logging.warning("PDF download failed for %s: HTTP %s", absolute, response.status)
+                continue
+            body = response.body()
+            if not body.startswith(b"%PDF-"):
+                logging.warning("Linked cause-list document is not a PDF: %s", absolute)
+                continue
+            target.write_bytes(body)
+            logging.info("Downloaded official cause-list PDF for %s: %s (%d bytes)", d, absolute, len(body))
+            return f"pdfs/{filename}"
+        except Exception as exc:
+            logging.warning("Could not download linked PDF %s: %s", absolute, exc)
+    logging.warning("No downloadable PDF link was exposed in the matching row for %s", d)
+    return ""
+
 def extract_matches(page, selected_bench: str, d: date) -> list[Match]:
     tables = page.locator("table")
     matches = []
@@ -210,14 +252,15 @@ def extract_matches(page, selected_bench: str, d: date) -> list[Match]:
                 continue
             serial = values[0] if values else ""
             uploaded = values[2] if len(values) > 2 else ""
-            # The requested task ends here: inspect the visible cause-list row's
-            # Bench Type and record it. Do not open, fetch, or download its PDF.
+            # Download the original official PDF linked from this matching row.
+            pdf_link = download_cause_list_pdf(page, row, d)
             matches.append(Match(
                 d.strftime("%d-%m-%Y"),
                 selected_bench,
                 bench_type,
                 serial,
                 uploaded,
+                pdf_link,
             ))
     return matches
 
@@ -299,22 +342,26 @@ def write_output(rows: list[Match]):
     wb = Workbook()
     ws = wb.active
     ws.title = "Delhi Anti Dumping"
-    ws.append(["Cause List Date", "Bench", "Bench Type", "Sr. No.", "Uploaded Date Time"])
+    ws.append(["Cause List Date", "Bench", "Bench Type", "Sr. No.", "Uploaded Date Time", "Official PDF"])
     for r in rows:
-        ws.append([r.cause_list_date, r.bench_selected, r.bench_type, r.serial_no, r.uploaded_date_time])
+        ws.append([r.cause_list_date, r.bench_selected, r.bench_type, r.serial_no, r.uploaded_date_time, r.pdf_link or "PDF not available"])
+        if r.pdf_link:
+            cell = ws.cell(ws.max_row, 6)
+            cell.hyperlink = r.pdf_link
+            cell.style = "Hyperlink"
     ws.freeze_panes = "A2"
     ws.auto_filter.ref = ws.dimensions
     for c in ws[1]:
         c.font = Font(bold=True, color="FFFFFF")
         c.fill = PatternFill("solid", fgColor="5B2C83")
-    for i, width in enumerate([18, 22, 24, 12, 25], 1):
+    for i, width in enumerate([18, 22, 24, 12, 25, 48], 1):
         ws.column_dimensions[get_column_letter(i)].width = width
     notes = wb.create_sheet("Notes")
     notes.append(["Period", "Year to date"])
     notes.append(["Date range", f"{year_start(datetime.now(IST).date())} to {datetime.now(IST).date()}"])
     notes.append(["Exact filter", "Delhi Bench; Bench Type contains Anti-Dumping after case- and separator-insensitive normalisation, including suffixes such as (AD)."])
     notes.append(["Source", URL])
-    notes.append(["PDF handling", "No cause-list PDFs are opened or downloaded. Only visible cause-list table rows are checked."])
+    notes.append(["PDF handling", "For each matching Anti-Dumping row, the workflow downloads the official PDF linked from that cause-list row when available. The PDF is published in results/pdfs and linked from the CSV, Excel, and dashboard."])
     notes.append(["Important", "Check monitor.log. A failed/unverified date is not a confirmed no-match date."])
 
     # User-supplied known listings are retained as an explicit audit checklist.
@@ -354,7 +401,9 @@ def main():
         logging.info("Expected listing %s: %s", expected, "FOUND" if expected in found_dates else "NOT FOUND IN EXTRACTED ROWS")
     print(f"Completed official cause-list scan. Delhi / Anti-Dumping matches: {len(rows)}.")
     print("Check the log for dates marked 'search failed / date not verified'; those dates are not confirmed negative results.")
-    print("No PDFs were opened or downloaded; only the cause-list table rows were checked.")
+    pdf_count = len(list((OUT / "pdfs").glob("*.pdf"))) if (OUT / "pdfs").exists() else 0
+    print(f"Official cause-list PDFs downloaded: {pdf_count}.")
+    print("Rows without an available PDF link are marked with a blank PDF link in the report.")
     print("Reports: output/anti_dumping_bench_dates.xlsx and output/anti_dumping_bench_dates.csv")
     return 0
 
