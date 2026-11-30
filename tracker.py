@@ -39,10 +39,13 @@ def six_month_start(end: date, months: int) -> date:
     return date(year, month0 + 1, 1)
 
 def normalize_bench_type(value: str) -> str:
-    # CESTAT has used both "Anti Dumping" and "Anti-Dumping" spellings.
+    # Case-insensitive and separator-insensitive: "ANTI DUMPING",
+    # "anti-dumping", "Anti/Dumping", "anti\\dumping", etc.
     return re.sub(r"[^a-z0-9]", "", clean(value).casefold())
 
 def is_anti_dumping_bench_type(value: str) -> bool:
+    # Accept all common case/separator permutations, with an optional
+    # trailing "Bench" label. Do not depend on one exact display spelling.
     normalized = normalize_bench_type(value)
     return normalized in {"antidumping", "antidumpingbench"}
 
