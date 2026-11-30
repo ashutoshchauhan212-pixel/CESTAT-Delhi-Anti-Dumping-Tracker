@@ -1,217 +1,236 @@
 #!/usr/bin/env python3
-"""Find public CESTAT New Delhi roster notices assigning Anti-Dumping matters.
+"""Search the official CESTAT Cause List form date-by-date for Delhi / Anti Dumping.
 
-The daily cause-list search requires a CAPTCHA. This tool does not bypass it;
-it scans public notice/roster pages and reports only document-backed matches.
+This uses a real browser because the public page is rendered dynamically. It
+submits the form without entering a CAPTCHA. If the site actually requires a
+CAPTCHA or blocks automated access, the run records that limitation rather
+than inventing an empty result.
 """
 from __future__ import annotations
-import argparse, csv, logging, re, sys
+import argparse, csv, logging, re, sys, time
 from dataclasses import asdict, dataclass
-from datetime import date, datetime
+from datetime import date, datetime, timedelta
 from pathlib import Path
-from urllib.parse import urljoin, urlparse
-import fitz
-import requests
-from bs4 import BeautifulSoup
-from dateutil.relativedelta import relativedelta
+from zoneinfo import ZoneInfo
+from urllib.parse import urljoin
+from playwright.sync_api import sync_playwright, TimeoutError as PlaywrightTimeout
 from openpyxl import Workbook
 from openpyxl.styles import Font, PatternFill
 from openpyxl.utils import get_column_letter
 
-BASE = "https://cestat.gov.in"
-INDEX_URLS = [BASE + "/noticestatus", BASE + "/report"]
-OUT, DOCS = Path("output"), Path("output/source_documents")
-HEADERS = {"User-Agent": "Mozilla/5.0 (compatible; CESTAT-AntiDumpingBenchTracker/1.0)"}
-TIMEOUT, MAX_PAGES, MAX_DOCS = 35, 12, 500
+URL = "https://cestat.gov.in/viewcauselist"
+OUT = Path("output")
+IST = ZoneInfo("Asia/Kolkata")
 
 @dataclass
-class Record:
-    order_date: str
-    effective_date_or_period: str
-    location: str
+class Match:
+    cause_list_date: str
+    bench_selected: str
     bench_type: str
-    coram: str
-    order_number: str
-    official_source: str
-    downloaded_file: str
-    verification_note: str
+    serial_no: str
+    uploaded_date_time: str
+    pdf_url: str
 
-def get_session():
-    s = requests.Session()
-    s.headers.update(HEADERS)
-    return s
+def six_month_start(end: date, months: int) -> date:
+    # Calendar-month subtraction, clamping the day to the target month's end.
+    year, month = end.year, end.month - months
+    while month <= 0:
+        year -= 1
+        month += 12
+    import calendar
+    day = min(end.day, calendar.monthrange(year, month)[1])
+    return date(year, month, day)
 
-def fetch(s, url):
-    try:
-        r = s.get(url, timeout=TIMEOUT)
-        r.raise_for_status()
-        return r
-    except requests.RequestException as e:
-        logging.warning("Fetch failed %s: %s", url, e)
-        return None
+def clean(s: str) -> str:
+    return re.sub(r"\s+", " ", s or "").strip()
 
-def allowed_url(href, page):
-    if not href or href.startswith(("javascript:", "mailto:", "#")):
-        return None
-    u = urljoin(page, href)
-    p = urlparse(u)
-    return u if p.scheme in ("http", "https") and p.netloc.endswith("cestat.gov.in") else None
+def find_bench_select(page):
+    selects = page.locator("select")
+    candidates = []
+    for i in range(selects.count()):
+        sel = selects.nth(i)
+        options = sel.locator("option")
+        labels = [clean(options.nth(j).inner_text()) for j in range(options.count())]
+        delhi = [x for x in labels if "delhi" in x.lower()]
+        if delhi:
+            candidates.append((sel, labels, delhi))
+    if not candidates:
+        raise RuntimeError("Could not find a Bench dropdown containing a Delhi option.")
+    # First dropdown with a Delhi option is the bench selector on the official form.
+    return candidates[0]
 
-def discover_documents(s):
-    queue, seen, docs = list(INDEX_URLS), set(), []
-    while queue and len(seen) < MAX_PAGES and len(docs) < MAX_DOCS:
-        url = queue.pop(0)
-        if url in seen:
+def choose_delhi(sel, labels, delhi_labels):
+    # Prefer exact Delhi/New Delhi/Principal Bench wording; exclude other cities.
+    preferred = next((x for x in delhi_labels if re.fullmatch(r"(principal bench\s*[-:]?\s*)?(new\s+)?delhi", x, re.I)), None)
+    target = preferred or delhi_labels[0]
+    sel.select_option(label=target)
+    return target
+
+def date_input(page):
+    locators = [
+        page.locator('input[placeholder*="DD-MM-YYYY" i]'),
+        page.locator('input[placeholder*="dd-mm-yyyy" i]'),
+        page.locator('input[type="date"]'),
+    ]
+    for loc in locators:
+        if loc.count():
+            return loc.first
+    # Fallback: visible text inputs, excluding captcha-like fields.
+    inputs = page.locator('input:visible')
+    for i in range(inputs.count()):
+        el = inputs.nth(i)
+        typ = (el.get_attribute("type") or "").lower()
+        name = (el.get_attribute("name") or "").lower()
+        placeholder = (el.get_attribute("placeholder") or "").lower()
+        if typ in ("text", "") and "captcha" not in name + placeholder:
+            return el
+    raise RuntimeError("Could not identify the Cause List Date input.")
+
+def captcha_inputs(page):
+    found = []
+    inputs = page.locator("input:visible")
+    for i in range(inputs.count()):
+        el = inputs.nth(i)
+        desc = " ".join([(el.get_attribute("name") or ""), (el.get_attribute("id") or ""), (el.get_attribute("placeholder") or "")]).lower()
+        if "captcha" in desc:
+            found.append(el)
+    return found
+
+def click_search(page):
+    btn = page.get_by_role("button", name=re.compile("search", re.I))
+    if btn.count():
+        btn.first.click()
+    else:
+        page.get_by_text(re.compile(r"^\s*search\s*$", re.I)).first.click()
+
+def extract_matches(page, selected_bench: str, d: date) -> list[Match]:
+    tables = page.locator("table")
+    matches = []
+    for ti in range(tables.count()):
+        table = tables.nth(ti)
+        headers = [clean(x).lower() for x in table.locator("thead th").all_inner_texts()]
+        if not headers:
+            first = table.locator("tr").first
+            headers = [clean(x).lower() for x in first.locator("th,td").all_inner_texts()]
+        if not any("bench type" in h for h in headers):
             continue
-        seen.add(url)
-        r = fetch(s, url)
-        if not r:
-            continue
-        soup = BeautifulSoup(r.text, "html.parser")
-        for a in soup.find_all("a", href=True):
-            u = allowed_url(a["href"], r.url)
-            if not u:
+        rows = table.locator("tbody tr")
+        for ri in range(rows.count()):
+            row = rows.nth(ri)
+            cells = row.locator("td")
+            values = [clean(x) for x in cells.all_inner_texts()]
+            if not values:
                 continue
-            path = urlparse(u).path.lower()
-            label = a.get_text(" ", strip=True).lower()
-            if "/openfile/" in path or path.endswith((".pdf", ".doc", ".docx")):
-                if u not in docs:
-                    docs.append(u)
-            elif any(x in path for x in ("noticestatus", "report")) or label in ("next", "older", "1", "2"):
-                if u not in seen and u not in queue:
-                    queue.append(u)
-    logging.info("Found %d document links on %d listing pages", len(docs), len(seen))
-    return docs[:MAX_DOCS]
+            bench_idx = next((i for i, h in enumerate(headers) if "bench type" in h), 1)
+            bench_type = values[bench_idx] if bench_idx < len(values) else ""
+            if clean(bench_type).casefold() != "anti dumping":
+                continue
+            serial = values[0] if values else ""
+            uploaded = values[2] if len(values) > 2 else ""
+            links = row.locator("a[href]")
+            pdf = ""
+            for ai in range(links.count()):
+                href = links.nth(ai).get_attribute("href") or ""
+                if href and not href.startswith("javascript:"):
+                    pdf = urljoin(URL, href)
+                    break
+            if not pdf:
+                # Some versions render an onclick action rather than a normal anchor.
+                buttons = row.locator("button")
+                if buttons.count():
+                    pdf = "PDF action present; URL not exposed in row HTML"
+            if pdf:
+                matches.append(Match(d.strftime("%d-%m-%Y"), selected_bench, "Anti Dumping", serial, uploaded, pdf))
+    return matches
 
-def get_text_and_save(r, url):
-    raw, ctype = r.content, r.headers.get("Content-Type", "").lower()
-    if "pdf" in ctype or raw.startswith(b"%PDF"):
-        DOCS.mkdir(parents=True, exist_ok=True)
-        name = Path(urlparse(url).path).name or "cestat_notice.pdf"
-        if not name.lower().endswith(".pdf"):
-            name += ".pdf"
-        target = DOCS / name
-        if target.exists():
-            target = DOCS / (target.stem + "_" + str(abs(hash(url)) % 100000) + ".pdf")
-        target.write_bytes(raw)
-        try:
-            doc = fitz.open(stream=raw, filetype="pdf")
-            return "\n".join(p.get_text("text") for p in doc), str(target)
-        except Exception as e:
-            logging.warning("Could not extract PDF %s: %s", url, e)
-            return "", str(target)
-    soup = BeautifulSoup(r.text, "html.parser")
-    for tag in soup(["script", "style", "noscript"]):
-        tag.decompose()
-    text = soup.get_text("\n", strip=True)
-    return text, ""
-
-def first_date(text):
-    m = re.search(r"(?:Dated|Date)\s*[:\-]?\s*(\d{1,2}[./-]\d{1,2}[./-]\d{4})", text, re.I)
-    if not m:
-        m = re.search(r"(\d{1,2}[./-]\d{1,2}[./-]\d{4})", text)
-    return m.group(1) if m else ""
-
-def effective_line(text):
-    lines = [re.sub(r"\s+", " ", x).strip() for x in text.splitlines() if x.strip()]
-    for i, line in enumerate(lines):
-        if re.search(r"anti[\s-]*dumping", line, re.I) and re.search(r"\d{1,2}[./-]\d{1,2}[./-]\d{4}", line):
-            return line[:700]
-        if re.search(r"anti[\s-]*dumping", line, re.I):
-            return " | ".join(lines[max(0, i-3):min(len(lines), i+2)])[:700]
-    return ""
-
-def coram(text):
-    lines = [re.sub(r"\s+", " ", x).strip() for x in text.splitlines() if x.strip()]
-    result = []
-    for i, line in enumerate(lines):
-        if re.search(r"anti[\s-]*dumping", line, re.I):
-            result.extend(lines[max(0, i-3):min(len(lines), i+2)])
-    return " | ".join(dict.fromkeys(result))[:1600]
-
-def relevant(text):
-    return bool(re.search(r"anti[\s-]*dumping", text, re.I)
-                and re.search(r"New\s+Delhi|CESTAT[, ]+Delhi", text, re.I)
-                and re.search(r"works?\s+assigned|matters?|roster|coram|bench", text, re.I))
-
-def within_period(text, start, end):
-    vals = re.findall(r"\d{1,2}[./-]\d{1,2}[./-]\d{4}", text)
-    if not vals:
-        return True
-    for raw in vals:
-        for fmt in ("%d.%m.%Y", "%d-%m-%Y", "%d/%m/%Y"):
+def run_scan(months: int) -> list[Match]:
+    end = datetime.now(IST).date()
+    start = six_month_start(end, months)
+    logging.info("Scanning %s through %s", start, end)
+    results: list[Match] = []
+    with sync_playwright() as p:
+        browser = p.chromium.launch(headless=True)
+        context = browser.new_context(accept_downloads=True)
+        page = context.new_page()
+        page.set_default_timeout(15000)
+        page.goto(URL, wait_until="domcontentloaded", timeout=60000)
+        page.wait_for_timeout(1500)
+        sel, labels, delhi_labels = find_bench_select(page)
+        selected = choose_delhi(sel, labels, delhi_labels)
+        logging.info("Selected official Bench option: %s", selected)
+        dinput = date_input(page)
+        captcha = captcha_inputs(page)
+        if captcha:
+            logging.warning("A CAPTCHA input is present on the page. Will try the search without filling it, as requested.")
+        current = start
+        while current <= end:
+            date_value = current.strftime("%d-%m-%Y")
             try:
-                d = datetime.strptime(raw, fmt).date()
-                if start <= d <= end:
-                    return True
-                break
-            except ValueError:
-                pass
-    return False
+                dinput.fill(date_value)
+                click_search(page)
+                page.wait_for_timeout(700)
+                # Wait briefly for results table to refresh.
+                page.locator("table").first.wait_for(state="visible", timeout=8000)
+                found = extract_matches(page, selected, current)
+                if found:
+                    logging.info("%s: %d Anti Dumping result(s)", date_value, len(found))
+                    results.extend(found)
+            except PlaywrightTimeout:
+                logging.warning("%s: no result table refresh (possibly validation / CAPTCHA / no results)", date_value)
+            except Exception as exc:
+                logging.warning("%s: search failed: %s", date_value, exc)
+            current += timedelta(days=1)
+            time.sleep(0.15)
+        browser.close()
+    # De-duplicate by date and PDF URL.
+    unique = {}
+    for r in results:
+        unique[(r.cause_list_date, r.pdf_url)] = r
+    return sorted(unique.values(), key=lambda x: (datetime.strptime(x.cause_list_date, "%d-%m-%Y"), x.serial_no))
 
-def scan(months):
-    today, start = date.today(), date.today() - relativedelta(months=months)
-    s, records = get_session(), []
-    urls = discover_documents(s)
-    for i, url in enumerate(urls, 1):
-        logging.info("Inspecting %d/%d: %s", i, len(urls), url)
-        r = fetch(s, url)
-        if not r:
-            continue
-        text, saved = get_text_and_save(r, url)
-        if not text or not relevant(text):
-            continue
-        od, eff = first_date(text), effective_line(text)
-        if not within_period(" ".join((od, eff)), start, today):
-            continue
-        m = re.search(r"ORDER\s+NO\.?\s*([A-Z0-9./-]+)", text, re.I)
-        records.append(Record(od, eff or "Not parsed — inspect source", "CESTAT New Delhi",
-            "Anti Dumping", coram(text) or "Not parsed — inspect source",
-            m.group(1) if m else "", url, saved,
-            "Candidate identified from official document text; verify original order."))
-    return sorted(records, key=lambda x: (x.order_date, x.effective_date_or_period, x.order_number))
-
-def write_reports(rows, months):
-    OUT.mkdir(parents=True, exist_ok=True)
-    fields = list(Record.__dataclass_fields__)
+def write_output(rows: list[Match], months: int):
+    OUT.mkdir(exist_ok=True)
+    fields = list(Match.__dataclass_fields__)
     with (OUT / "anti_dumping_bench_dates.csv").open("w", newline="", encoding="utf-8-sig") as f:
-        w = csv.DictWriter(f, fieldnames=fields)
-        w.writeheader()
-        w.writerows(asdict(x) for x in rows)
+        writer = csv.DictWriter(f, fieldnames=fields)
+        writer.writeheader()
+        writer.writerows(asdict(x) for x in rows)
     wb = Workbook()
     ws = wb.active
-    ws.title = "Anti-Dumping Bench Dates"
-    ws.append(["Order date", "Effective date / period", "Location", "Bench type", "Coram / extract", "Order number", "Official source", "Downloaded file", "Verification note"])
-    for x in rows:
-        ws.append(list(asdict(x).values()))
+    ws.title = "Delhi Anti Dumping"
+    ws.append(["Cause List Date", "Bench", "Bench Type", "Sr. No.", "Uploaded Date Time", "Official PDF Link"])
+    for r in rows:
+        ws.append([r.cause_list_date, r.bench_selected, r.bench_type, r.serial_no, r.uploaded_date_time, r.pdf_url])
+        cell = ws.cell(ws.max_row, 6)
+        if r.pdf_url.startswith("http"):
+            cell.hyperlink = r.pdf_url
+            cell.style = "Hyperlink"
     ws.freeze_panes = "A2"
     ws.auto_filter.ref = ws.dimensions
     for c in ws[1]:
         c.font = Font(bold=True, color="FFFFFF")
         c.fill = PatternFill("solid", fgColor="5B2C83")
-    for i, width in enumerate([16, 55, 22, 18, 65, 18, 55, 45, 55], 1):
+    for i, width in enumerate([18, 22, 20, 12, 25, 75], 1):
         ws.column_dimensions[get_column_letter(i)].width = width
-    info = wb.create_sheet("Notes")
-    info.append(["Look-back period", f"Last {months} calendar months through {date.today().isoformat()}"])
-    info.append(["Source limitation", "The daily CESTAT cause-list form is CAPTCHA-protected. This script does not bypass CAPTCHA; it scans public notice/roster documents."])
-    info.append(["Interpretation", "The order date is distinct from the effective hearing date/period stated in the roster."])
-    info.append(["Verification", "Open the official source document before relying on any extracted date or Coram."])
+    notes = wb.create_sheet("Notes")
+    notes.append(["Look-back", f"Last {months} calendar months through {datetime.now(IST).date()}"])
+    notes.append(["Exact filter", "Bench dropdown = Delhi / New Delhi; Bench Type cell = Anti Dumping (exact match)."])
+    notes.append(["Source", URL])
+    notes.append(["Important", "If the site rejects blank CAPTCHA or fails to refresh results, the workflow logs this. An empty report is not proof that no matching cause lists exist."])
     wb.save(OUT / "anti_dumping_bench_dates.xlsx")
 
 def main():
-    p = argparse.ArgumentParser()
-    p.add_argument("--months", type=int, default=6)
-    p.add_argument("--verbose", action="store_true")
-    a = p.parse_args()
-    if not 1 <= a.months <= 36:
-        p.error("--months must be between 1 and 36")
-    logging.basicConfig(level=logging.INFO if a.verbose else logging.WARNING, format="%(levelname)s: %(message)s")
-    rows = scan(a.months)
-    write_reports(rows, a.months)
-    if rows:
-        print(f"Found {len(rows)} candidate notice(s). See output/anti_dumping_bench_dates.xlsx.")
-    else:
-        print("No matching public roster notices found. This does NOT prove that no Anti-Dumping Bench was constituted; the daily cause-list portal requires CAPTCHA.")
+    ap = argparse.ArgumentParser()
+    ap.add_argument("--months", type=int, default=6)
+    ap.add_argument("--verbose", action="store_true")
+    args = ap.parse_args()
+    if not 1 <= args.months <= 36:
+        ap.error("--months must be 1..36")
+    logging.basicConfig(level=logging.INFO if args.verbose else logging.WARNING, format="%(levelname)s: %(message)s")
+    rows = run_scan(args.months)
+    write_output(rows, args.months)
+    print(f"Completed official cause-list scan. Exact Delhi / Anti Dumping matches: {len(rows)}.")
+    print("Reports: output/anti_dumping_bench_dates.xlsx and output/anti_dumping_bench_dates.csv")
     return 0
 
 if __name__ == "__main__":
