@@ -144,21 +144,32 @@ def captcha_inputs(page):
     return found
 
 def click_search(page):
-    # The CESTAT page has one visible SEARCH control beside the date field.
+    # IMPORTANT: the page has TWO submit buttons named Search:
+    # the global site search in form 0 and the Cause List SEARCH in form 1.
+    # Scope the click to the form that contains #from, otherwise the script
+    # submits the global site search and never runs the cause-list query.
+    cause_form = page.locator("form").filter(has=page.locator("#from"))
+    if cause_form.count() != 1:
+        raise RuntimeError(
+            f"Expected exactly one Cause List form containing #from; found {cause_form.count()}."
+        )
     candidates = [
-        page.get_by_role("button", name=re.compile(r"^\s*search\s*$", re.I)),
-        page.locator('input[type="submit"][value*="search" i]'),
-        page.locator('button:has-text("SEARCH")'),
-        page.locator('a:has-text("SEARCH")'),
+        cause_form.locator('button[type="submit"]').filter(
+            has_text=re.compile(r"^\\s*SEARCH\\s*$", re.I)
+        ),
+        cause_form.locator('input[type="submit"][value="SEARCH" i]'),
     ]
     for candidate in candidates:
         for i in range(candidate.count()):
             item = candidate.nth(i)
-            if item.is_visible():
-                # Avoid waiting for a full navigation after SEARCH; poll the visible result heading ourselves.
+            if item.is_visible() and item.is_enabled():
+                logging.info(
+                    "Submitting Cause List form via its SEARCH control: %s",
+                    item.evaluate("e => e.outerHTML")
+                )
                 item.click(timeout=10000, no_wait_after=True)
                 return
-    raise RuntimeError("Could not find the visible SEARCH control on the CESTAT Cause List form.")
+    raise RuntimeError("Could not find the SEARCH submit control inside the Cause List form.")
 
 def wait_for_requested_date(page, date_value: str):
     # Do not read an old/stale table. The page itself must show the heading
