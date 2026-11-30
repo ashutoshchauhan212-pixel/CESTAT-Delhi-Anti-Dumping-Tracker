@@ -42,6 +42,8 @@ jobs:
           mkdir -p results
           cp output/anti_dumping_bench_dates.xlsx results/
           cp output/anti_dumping_bench_dates.csv results/
+          mkdir -p results/pdfs
+          if [ -d output/pdfs ]; then cp -n output/pdfs/*.pdf results/pdfs/ 2>/dev/null || true; fi
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
           git add results/
@@ -61,6 +63,7 @@ jobs:
           cp index.html site/index.html
           cp results/anti_dumping_bench_dates.xlsx site/results/
           cp results/anti_dumping_bench_dates.csv site/results/
+          if [ -d results/pdfs ]; then cp -R results/pdfs site/results/; fi
       - name: Upload Pages artifact
         if: success()
         uses: actions/upload-pages-artifact@v3
