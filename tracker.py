@@ -42,10 +42,12 @@ def normalize_bench_type(value: str) -> str:
     return re.sub(r"[^a-z0-9]", "", clean(value).casefold())
 
 def is_anti_dumping_bench_type(value: str) -> bool:
-    # Accept all common case/separator permutations, with an optional
-    # trailing "Bench" label. Do not depend on one exact display spelling.
+    # Match the phrase anywhere in the displayed Bench Type, not as an
+    # exact whole-cell value. CESTAT displays "ANTI DUMPING (AD)".
+    # Normalisation removes case, spaces, hyphens, slashes, brackets,
+    # backslashes and other separators, so all common permutations match.
     normalized = normalize_bench_type(value)
-    return normalized in {"antidumping", "antidumpingbench"}
+    return "antidumping" in normalized
 
 def clean(s: str) -> str:
     return re.sub(r"\s+", " ", s or "").strip()
@@ -224,7 +226,7 @@ def write_output(rows: list[Match], months: int):
     notes = wb.create_sheet("Notes")
     notes.append(["Look-back", f"{months} complete calendar months through {datetime.now(IST).date()}"])
     notes.append(["Date range", f"{six_month_start(datetime.now(IST).date(), months)} to {datetime.now(IST).date()}"])
-    notes.append(["Exact filter", "Bench dropdown = Delhi / New Delhi; visible cause-list Bench Type matched case-insensitively and separator-insensitively."])
+    notes.append(["Exact filter", "Delhi Bench; Bench Type contains Anti-Dumping after case- and separator-insensitive normalisation, including suffixes such as (AD)."])
     notes.append(["Source", URL])
     notes.append(["PDF handling", "No cause-list PDFs are opened or downloaded. Only visible cause-list table rows are checked."])
     notes.append(["Important", "Check monitor.log. A failed/unverified date is not a confirmed no-match date."])
@@ -240,7 +242,7 @@ def write_output(rows: list[Match], months: int):
         counts[row.cause_list_date] = counts.get(row.cause_list_date, 0) + 1
     for expected in expected_dates:
         count = counts.get(expected, 0)
-        verification.append([expected, count, "FOUND" if count else "NOT FOUND - inspect monitor.log and official PDF"])
+        verification.append([expected, count, "FOUND" if count else "NOT FOUND - inspect monitor.log and official cause-list row"])
     verification.freeze_panes = "A2"
     verification.column_dimensions["A"].width = 25
     verification.column_dimensions["B"].width = 18
