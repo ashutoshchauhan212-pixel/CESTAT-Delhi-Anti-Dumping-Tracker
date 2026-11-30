@@ -227,10 +227,28 @@ def write_output(rows: list[Match], months: int):
     for i, width in enumerate([18, 22, 20, 12, 25, 75], 1):
         ws.column_dimensions[get_column_letter(i)].width = width
     notes = wb.create_sheet("Notes")
-    notes.append(["Look-back", f"Last {months} calendar months through {datetime.now(IST).date()}"])
-    notes.append(["Exact filter", "Bench dropdown = Delhi / New Delhi; Bench Type cell = Anti Dumping (exact match)."])
+    notes.append(["Look-back", f"{months} complete calendar months through {datetime.now(IST).date()}"])
+    notes.append(["Date range", f"{six_month_start(datetime.now(IST).date(), months)} to {datetime.now(IST).date()}"])
+    notes.append(["Exact filter", "Bench dropdown = Delhi / New Delhi; Bench Type normalized to Anti Dumping / Anti-Dumping."])
     notes.append(["Source", URL])
-    notes.append(["Important", "If the site rejects blank CAPTCHA or fails to refresh results, the workflow logs this. An empty report is not proof that no matching cause lists exist."])
+    notes.append(["Important", "Check monitor.log. A failed/unverified date is not a confirmed no-match date."])
+
+    # User-supplied known listings are retained as an explicit audit checklist.
+    # They are NOT inserted into the results unless the official cause-list
+    # search actually extracts a matching row for that date.
+    expected_dates = ["10-08-2026", "23-09-2026", "25-11-2026"]
+    verification = wb.create_sheet("Expected-date check")
+    verification.append(["Expected cause-list date", "Rows extracted", "Check"])
+    counts = {}
+    for row in rows:
+        counts[row.cause_list_date] = counts.get(row.cause_list_date, 0) + 1
+    for expected in expected_dates:
+        count = counts.get(expected, 0)
+        verification.append([expected, count, "FOUND" if count else "NOT FOUND - inspect monitor.log and official PDF"])
+    verification.freeze_panes = "A2"
+    verification.column_dimensions["A"].width = 25
+    verification.column_dimensions["B"].width = 18
+    verification.column_dimensions["C"].width = 58
     wb.save(OUT / "anti_dumping_bench_dates.xlsx")
 
 def main():
@@ -243,6 +261,9 @@ def main():
     logging.basicConfig(level=logging.INFO if args.verbose else logging.WARNING, format="%(levelname)s: %(message)s")
     rows = run_scan(args.months)
     write_output(rows, args.months)
+    found_dates = {row.cause_list_date for row in rows}
+    for expected in ("10-08-2026", "23-09-2026", "25-11-2026"):
+        logging.info("Expected listing %s: %s", expected, "FOUND" if expected in found_dates else "NOT FOUND IN EXTRACTED ROWS")
     print(f"Completed official cause-list scan. Delhi / Anti-Dumping matches: {len(rows)}.")
     print("Check the log for dates marked 'search failed / date not verified'; those dates are not confirmed negative results.")
     print("Reports: output/anti_dumping_bench_dates.xlsx and output/anti_dumping_bench_dates.csv")
