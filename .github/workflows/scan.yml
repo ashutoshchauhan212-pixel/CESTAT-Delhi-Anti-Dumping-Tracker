@@ -1,6 +1,10 @@
 name: Scan CESTAT Anti-Dumping Bench
 
 on:
+  push:
+    paths:
+      - 'tracker.py'
+      - '.github/workflows/scan.yml'
   workflow_dispatch:
     inputs:
       months:
