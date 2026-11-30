@@ -1,13 +1,8 @@
 name: Scan CESTAT Anti-Dumping Bench
 
-# Manual scan; default is the requested six-month period.
+# Manual scan; scans from 1 January of the current year through today.
 on:
   workflow_dispatch:
-    inputs:
-      months:
-        description: Look-back period in calendar months
-        required: false
-        default: "6"
 
 permissions:
   contents: write
@@ -41,8 +36,7 @@ jobs:
         run: python -m py_compile tracker.py
       - name: Scan official Delhi cause lists
         env:
-          MONTHS: ${{ inputs.months || '6' }}
-        run: python tracker.py --months "$MONTHS" --verbose
+        run: python tracker.py --verbose
       - name: Publish reports in repository
         if: success()
         run: |
