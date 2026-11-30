@@ -155,7 +155,7 @@ def click_search(page):
         )
     candidates = [
         cause_form.locator('button[type="submit"]').filter(
-            has_text=re.compile(r"^\\s*SEARCH\\s*$", re.I)
+            has_text=re.compile(r"^\s*SEARCH\s*$", re.I)
         ),
         cause_form.locator('input[type="submit"][value="SEARCH" i]'),
     ]
