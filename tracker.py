@@ -29,12 +29,9 @@ class Match:
     serial_no: str
     uploaded_date_time: str
 
-def six_month_start(end: date, months: int) -> date:
-    # Scan complete calendar months, including the current month.
-    # For a six-month scan ending 30-11-2026 this starts on 01-06-2026.
-    total_month = end.year * 12 + (end.month - 1) - (months - 1)
-    year, month0 = divmod(total_month, 12)
-    return date(year, month0 + 1, 1)
+def year_start(end: date) -> date:
+    # Scan from 1 January of the current year through the current date.
+    return date(end.year, 1, 1)
 
 def normalize_bench_type(value: str) -> str:
     # Case-insensitive and separator-insensitive: "ANTI DUMPING",
@@ -224,9 +221,9 @@ def extract_matches(page, selected_bench: str, d: date) -> list[Match]:
             ))
     return matches
 
-def run_scan(months: int) -> list[Match]:
+def run_scan() -> list[Match]:
     end = datetime.now(IST).date()
-    start = six_month_start(end, months)
+    start = year_start(end)
     logging.info("Scanning %s through %s", start, end)
     results: list[Match] = []
     consecutive_failures = 0
@@ -292,7 +289,7 @@ def run_scan(months: int) -> list[Match]:
         key=lambda x: (datetime.strptime(x.cause_list_date, "%d-%m-%Y"), x.serial_no),
     )
 
-def write_output(rows: list[Match], months: int):
+def write_output(rows: list[Match]):
     OUT.mkdir(exist_ok=True)
     fields = list(Match.__dataclass_fields__)
     with (OUT / "anti_dumping_bench_dates.csv").open("w", newline="", encoding="utf-8-sig") as f:
@@ -313,8 +310,8 @@ def write_output(rows: list[Match], months: int):
     for i, width in enumerate([18, 22, 24, 12, 25], 1):
         ws.column_dimensions[get_column_letter(i)].width = width
     notes = wb.create_sheet("Notes")
-    notes.append(["Look-back", f"{months} complete calendar months through {datetime.now(IST).date()}"])
-    notes.append(["Date range", f"{six_month_start(datetime.now(IST).date(), months)} to {datetime.now(IST).date()}"])
+    notes.append(["Period", "Year to date"])
+    notes.append(["Date range", f"{year_start(datetime.now(IST).date())} to {datetime.now(IST).date()}"])
     notes.append(["Exact filter", "Delhi Bench; Bench Type contains Anti-Dumping after case- and separator-insensitive normalisation, including suffixes such as (AD)."])
     notes.append(["Source", URL])
     notes.append(["PDF handling", "No cause-list PDFs are opened or downloaded. Only visible cause-list table rows are checked."])
@@ -325,7 +322,7 @@ def write_output(rows: list[Match], months: int):
     # search actually extracts a matching row for that date.
     expected_dates = [
         value for value in ("10-08-2026", "23-09-2026", "25-11-2026")
-        if six_month_start(datetime.now(IST).date(), months)
+        if year_start(datetime.now(IST).date())
         <= datetime.strptime(value, "%d-%m-%Y").date()
         <= datetime.now(IST).date()
     ]
@@ -345,16 +342,13 @@ def write_output(rows: list[Match], months: int):
 
 def main():
     ap = argparse.ArgumentParser()
-    ap.add_argument("--months", type=int, default=1)
     ap.add_argument("--verbose", action="store_true")
     args = ap.parse_args()
-    if not 1 <= args.months <= 36:
-        ap.error("--months must be 1..36")
     logging.basicConfig(level=logging.INFO if args.verbose else logging.WARNING, format="%(levelname)s: %(message)s")
     validate_bench_matcher()
     logging.info("Bench Type matching self-test passed.")
-    rows = run_scan(args.months)
-    write_output(rows, args.months)
+    rows = run_scan()
+    write_output(rows)
     found_dates = {row.cause_list_date for row in rows}
     for expected in ("10-08-2026", "23-09-2026", "25-11-2026"):
         logging.info("Expected listing %s: %s", expected, "FOUND" if expected in found_dates else "NOT FOUND IN EXTRACTED ROWS")
