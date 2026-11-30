@@ -3,6 +3,11 @@ name: Scan CESTAT Anti-Dumping Bench
 # Manual scan; scans from 1 January of the current year through today.
 on:
   workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - 'tracker.py'
+      - '.github/workflows/scan.yml'
 
 permissions:
   contents: write
