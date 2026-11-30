@@ -108,6 +108,31 @@ def date_input(page):
             return el
     raise RuntimeError("Could not identify the Cause List Date input.")
 
+def log_form_diagnostics(page, label: str):
+    logging.info('FORM DIAGNOSTIC [%s] url=%s title=%s', label, page.url, clean(page.title()))
+    try:
+        forms = page.locator('form')
+        for i in range(forms.count()):
+            form = forms.nth(i)
+            logging.info('FORM %d action=%s method=%s', i, form.get_attribute('action'), form.get_attribute('method'))
+        inputs = page.locator('input')
+        for i in range(inputs.count()):
+            el = inputs.nth(i)
+            info = el.evaluate("e => ({type:e.type,name:e.name,id:e.id,placeholder:e.placeholder,valueLength:(e.value||'').length,visible:!!(e.offsetWidth||e.offsetHeight||e.getClientRects().length),disabled:e.disabled,readOnly:e.readOnly,outer:e.outerHTML.slice(0,350)})")
+            logging.info('INPUT %d %s', i, info)
+        selects = page.locator('select')
+        for i in range(selects.count()):
+            el = selects.nth(i)
+            logging.info('SELECT %d %s', i, el.evaluate("e => ({name:e.name,id:e.id,visible:!!(e.offsetWidth||e.offsetHeight||e.getClientRects().length),disabled:e.disabled,options:[...e.options].map(o=>({text:o.text,value:o.value}))})"))
+        buttons = page.locator('button, input[type=submit], input[type=button]')
+        for i in range(buttons.count()):
+            el = buttons.nth(i)
+            logging.info('BUTTON %d %s', i, el.evaluate("e => ({tag:e.tagName,text:(e.innerText||e.value||'').trim(),type:e.type,visible:!!(e.offsetWidth||e.offsetHeight||e.getClientRects().length),disabled:e.disabled,outer:e.outerHTML.slice(0,350)})"))
+        OUT.mkdir(exist_ok=True)
+        page.screenshot(path=str(OUT / 'form_diagnostic.png'), full_page=True)
+    except Exception as exc:
+        logging.warning('Form diagnostic collection failed: %s', exc)
+
 def captcha_inputs(page):
     found = []
     inputs = page.locator("input:visible")
@@ -207,14 +232,17 @@ def run_scan(months: int) -> list[Match]:
                 # Start each date from a clean form. CESTAT may replace the
                 # form DOM after SEARCH; never retain locators across dates.
                 page.goto(URL, wait_until="domcontentloaded", timeout=45000)
-                page.wait_for_timeout(900)
+                page.wait_for_timeout(1200)
+                if current == start:
+                    log_form_diagnostics(page, "initial official CESTAT form")
                 stage = "select Delhi bench"
                 sel, labels, delhi_labels = find_bench_select(page)
                 selected = choose_delhi(sel, labels, delhi_labels)
                 stage = "locate date input"
                 dinput = date_input(page)
+                logging.info("DATE INPUT chosen: %s", dinput.evaluate("e => ({type:e.type,name:e.name,id:e.id,placeholder:e.placeholder,visible:!!(e.offsetWidth||e.offsetHeight||e.getClientRects().length),disabled:e.disabled,readOnly:e.readOnly,outer:e.outerHTML.slice(0,500)})"))
                 if not dinput.is_visible() or not dinput.is_enabled():
-                    raise RuntimeError("Freshly located cause-list date field is not visible/enabled.")
+                    raise RuntimeError("Date-field candidate exists but is not visible/enabled; inspect INPUT diagnostics above.")
                 stage = "fill date"
                 dinput.fill(date_value, timeout=8000)
                 dinput.press("Tab", timeout=5000)
