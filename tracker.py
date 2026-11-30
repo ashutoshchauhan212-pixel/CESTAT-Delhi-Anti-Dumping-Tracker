@@ -277,7 +277,12 @@ def write_output(rows: list[Match], months: int):
     # User-supplied known listings are retained as an explicit audit checklist.
     # They are NOT inserted into the results unless the official cause-list
     # search actually extracts a matching row for that date.
-    expected_dates = ["10-08-2026", "23-09-2026", "25-11-2026"]
+    expected_dates = [
+        value for value in ("10-08-2026", "23-09-2026", "25-11-2026")
+        if six_month_start(datetime.now(IST).date(), months)
+        <= datetime.strptime(value, "%d-%m-%Y").date()
+        <= datetime.now(IST).date()
+    ]
     verification = wb.create_sheet("Expected-date check")
     verification.append(["Expected cause-list date", "Rows extracted", "Check"])
     counts = {}
