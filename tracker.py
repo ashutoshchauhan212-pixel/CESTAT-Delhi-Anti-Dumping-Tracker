@@ -52,6 +52,20 @@ def is_anti_dumping_bench_type(value: str) -> bool:
 def clean(s: str) -> str:
     return re.sub(r"\s+", " ", s or "").strip()
 
+def validate_bench_matcher():
+    # Guard against regressions: CESTAT's actual label includes "(AD)".
+    positives = [
+        "ANTI DUMPING (AD)",
+        "anti dumping",
+        "Anti-Dumping",
+        "ANTI/DUMPING",
+        r"anti\dumping",
+        "Anti Dumping Bench",
+    ]
+    negatives = ["CUSTOM (DB)", "SERVICE TAX (DB)", "EXCISE (DB)", "SINGLE MEMBER (SM)"]
+    assert all(is_anti_dumping_bench_type(x) for x in positives), "Anti-Dumping matcher self-test failed"
+    assert not any(is_anti_dumping_bench_type(x) for x in negatives), "Bench matcher false-positive self-test failed"
+
 def find_bench_select(page):
     selects = page.locator("select")
     candidates = []
@@ -282,6 +296,8 @@ def main():
     if not 1 <= args.months <= 36:
         ap.error("--months must be 1..36")
     logging.basicConfig(level=logging.INFO if args.verbose else logging.WARNING, format="%(levelname)s: %(message)s")
+    validate_bench_matcher()
+    logging.info("Bench Type matching self-test passed.")
     rows = run_scan(args.months)
     write_output(rows, args.months)
     found_dates = {row.cause_list_date for row in rows}
