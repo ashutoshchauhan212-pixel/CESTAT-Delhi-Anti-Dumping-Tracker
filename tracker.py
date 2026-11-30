@@ -181,7 +181,7 @@ def run_scan(months: int) -> list[Match]:
                     pass
                 page.wait_for_timeout(1200)
                 body = clean(page.locator("body").inner_text()).casefold()
-                if any(term in body for term in ("captcha", "invalid captcha", "enter captcha")):
+                if any(term in body for term in ("invalid captcha", "captcha is required", "please enter captcha", "enter captcha code")):
                     raise RuntimeError("CESTAT is requesting CAPTCHA validation; this date cannot be verified automatically.")
                 tables = page.locator("table")
                 if not tables.count():
