@@ -16,7 +16,7 @@ concurrency:
 jobs:
   scan:
     runs-on: ubuntu-latest
-    timeout-minutes: 25
+    timeout-minutes: 45
     steps:
       - uses: actions/checkout@v4
         with:
@@ -35,7 +35,6 @@ jobs:
       - name: Validate Python syntax
         run: python -m py_compile tracker.py
       - name: Scan official Delhi cause lists
-        env:
         run: python tracker.py --verbose
       - name: Publish reports in repository
         if: success()
@@ -50,10 +49,9 @@ jobs:
             echo "Reports are already up to date."
           else
             git commit -m "Publish latest Delhi Anti-Dumping cause-list results"
-            # Rebase the report commit onto the latest main branch before pushing.
-            # This prevents a concurrent Pages/dashboard commit from rejecting the push.
-            git fetch origin main
-            git rebase origin/main
+            # Dashboard and scan workflows may update main concurrently.
+            # Rebase the report commit onto the latest remote branch before pushing.
+            git pull --rebase origin main
             git push origin HEAD:main
           fi
       - name: Prepare dashboard site
