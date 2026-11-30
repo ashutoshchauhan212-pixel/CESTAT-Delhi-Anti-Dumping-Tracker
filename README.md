@@ -21,7 +21,7 @@ python tracker.py --months 6 --verbose
 
 ## GitHub Actions
 
-The workflow runs daily at 09:00 IST and can also be started manually under **Actions → Scan CESTAT Anti-Dumping Bench**. Download the report from the workflow run's **Artifacts** section.
+The workflow runs daily at 09:00 IST and can also be started manually under **Actions → Scan CESTAT Anti-Dumping Bench**. The workflow also publishes the latest `anti_dumping_bench_dates.xlsx` and `anti_dumping_bench_dates.csv` directly into the repository's `results/` folder. Open the **Code** tab → `results/` to view or download them. A ZIP artifact is also attached to the workflow run.
 
 ## Verification
 
