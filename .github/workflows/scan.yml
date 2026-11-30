@@ -11,6 +11,8 @@ on:
 
 permissions:
   contents: write
+  pages: write
+  id-token: write
 
 jobs:
   scan:
@@ -21,6 +23,10 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: "3.12"
+      - name: Configure GitHub Pages
+        uses: actions/configure-pages@v5
+        with:
+          enablement: true
       - name: Install Python dependencies
         run: python -m pip install -r requirements.txt
       - name: Install Chromium
@@ -46,6 +52,22 @@ jobs:
             git commit -m "Publish latest Delhi Anti-Dumping cause-list results"
             git push
           fi
+      - name: Prepare dashboard site
+        if: success()
+        run: |
+          mkdir -p site/results
+          cp index.html site/index.html
+          cp results/anti_dumping_bench_dates.xlsx site/results/
+          cp results/anti_dumping_bench_dates.csv site/results/
+      - name: Upload Pages artifact
+        if: success()
+        uses: actions/upload-pages-artifact@v3
+        with:
+          path: site
+      - name: Deploy GitHub Pages
+        if: success()
+        id: deployment
+        uses: actions/deploy-pages@v4
       - name: Upload Excel and CSV report
         if: always()
         uses: actions/upload-artifact@v4
