@@ -130,7 +130,8 @@ def click_search(page):
         for i in range(candidate.count()):
             item = candidate.nth(i)
             if item.is_visible():
-                item.click(timeout=10000)
+                # Avoid waiting for a full navigation after SEARCH; poll the visible result heading ourselves.
+                item.click(timeout=10000, no_wait_after=True)
                 return
     raise RuntimeError("Could not find the visible SEARCH control on the CESTAT Cause List form.")
 
@@ -209,10 +210,13 @@ def run_scan(months: int) -> list[Match]:
         current = start
         while current <= end:
             date_value = current.strftime("%d-%m-%Y")
+            stage = "fill date"
             try:
-                dinput.fill(date_value)
-                dinput.press("Tab")
+                dinput.fill(date_value, timeout=5000)
+                dinput.press("Tab", timeout=5000)
+                stage = "click SEARCH"
                 click_search(page)
+                stage = "wait for matching result heading"
                 # Wait for the result heading for THIS submitted date. Do not
                 # wait for network-idle: CESTAT's page may keep background
                 # requests open even after the visible result table is ready.
@@ -226,10 +230,10 @@ def run_scan(months: int) -> list[Match]:
                 found = extract_matches(page, selected, current)
                 logging.info("%s: %d Anti-Dumping row(s) found", date_value, len(found))
                 results.extend(found)
-            except PlaywrightTimeout:
-                logging.warning("%s: page timed out; date not verified", date_value)
+            except PlaywrightTimeout as exc:
+                logging.warning("%s: timeout during %s; date not verified: %s", date_value, stage, exc)
             except Exception as exc:
-                logging.warning("%s: search failed / date not verified: %s", date_value, exc)
+                logging.warning("%s: failure during %s; date not verified: %s", date_value, stage, exc)
             current += timedelta(days=1)
             time.sleep(0.15)
         browser.close()
