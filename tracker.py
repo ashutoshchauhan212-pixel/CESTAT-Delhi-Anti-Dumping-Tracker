@@ -225,7 +225,8 @@ def write_output(rows: list[Match], months: int):
     notes.append(["Look-back", f"{months} complete calendar months through {datetime.now(IST).date()}"])
     notes.append(["Date range", f"{six_month_start(datetime.now(IST).date(), months)} to {datetime.now(IST).date()}"])
     notes.append(["Exact filter", "Bench dropdown = Delhi / New Delhi; visible cause-list Bench Type matched case-insensitively and separator-insensitively."])
-    notes.append(["Source", URL])\n    notes.append(["PDF handling", "No cause-list PDFs are opened or downloaded. Only visible cause-list table rows are checked."])
+    notes.append(["Source", URL])
+    notes.append(["PDF handling", "No cause-list PDFs are opened or downloaded. Only visible cause-list table rows are checked."])
     notes.append(["Important", "Check monitor.log. A failed/unverified date is not a confirmed no-match date."])
 
     # User-supplied known listings are retained as an explicit audit checklist.
@@ -261,7 +262,8 @@ def main():
         logging.info("Expected listing %s: %s", expected, "FOUND" if expected in found_dates else "NOT FOUND IN EXTRACTED ROWS")
     print(f"Completed official cause-list scan. Delhi / Anti-Dumping matches: {len(rows)}.")
     print("Check the log for dates marked 'search failed / date not verified'; those dates are not confirmed negative results.")
-    print("No PDFs were opened or downloaded; only the cause-list table rows were checked.")\n    print("Reports: output/anti_dumping_bench_dates.xlsx and output/anti_dumping_bench_dates.csv")
+    print("No PDFs were opened or downloaded; only the cause-list table rows were checked.")
+    print("Reports: output/anti_dumping_bench_dates.xlsx and output/anti_dumping_bench_dates.csv")
     return 0
 
 if __name__ == "__main__":
