@@ -12,7 +12,6 @@ from dataclasses import asdict, dataclass
 from datetime import date, datetime, timedelta
 from pathlib import Path
 from zoneinfo import ZoneInfo
-from urllib.parse import urljoin
 from playwright.sync_api import sync_playwright, TimeoutError as PlaywrightTimeout
 from openpyxl import Workbook
 from openpyxl.styles import Font, PatternFill
@@ -29,7 +28,6 @@ class Match:
     bench_type: str
     serial_no: str
     uploaded_date_time: str
-    pdf_url: str
 
 def six_month_start(end: date, months: int) -> date:
     # Scan complete calendar months, including the current month.
@@ -135,20 +133,15 @@ def extract_matches(page, selected_bench: str, d: date) -> list[Match]:
                 continue
             serial = values[0] if values else ""
             uploaded = values[2] if len(values) > 2 else ""
-            links = row.locator("a[href]")
-            pdf = ""
-            for ai in range(links.count()):
-                href = links.nth(ai).get_attribute("href") or ""
-                if href and not href.startswith("javascript:"):
-                    pdf = urljoin(URL, href)
-                    break
-            if not pdf:
-                # Some versions render an onclick action rather than a normal anchor.
-                buttons = row.locator("button")
-                if buttons.count():
-                    pdf = "PDF action present; URL not exposed in row HTML"
-            if pdf:
-                matches.append(Match(d.strftime("%d-%m-%Y"), selected_bench, "Anti Dumping", serial, uploaded, pdf))
+            # The requested task ends here: inspect the visible cause-list row's
+            # Bench Type and record it. Do not open, fetch, or download its PDF.
+            matches.append(Match(
+                d.strftime("%d-%m-%Y"),
+                selected_bench,
+                bench_type,
+                serial,
+                uploaded,
+            ))
     return matches
 
 def run_scan(months: int) -> list[Match]:
@@ -158,7 +151,7 @@ def run_scan(months: int) -> list[Match]:
     results: list[Match] = []
     with sync_playwright() as p:
         browser = p.chromium.launch(headless=True)
-        context = browser.new_context(accept_downloads=True)
+        context = browser.new_context()
         page = context.new_page()
         page.set_default_timeout(20000)
         page.goto(URL, wait_until="domcontentloaded", timeout=60000)
@@ -227,13 +220,13 @@ def write_output(rows: list[Match], months: int):
     for c in ws[1]:
         c.font = Font(bold=True, color="FFFFFF")
         c.fill = PatternFill("solid", fgColor="5B2C83")
-    for i, width in enumerate([18, 22, 20, 12, 25, 75], 1):
+    for i, width in enumerate([18, 22, 24, 12, 25], 1):
         ws.column_dimensions[get_column_letter(i)].width = width
     notes = wb.create_sheet("Notes")
     notes.append(["Look-back", f"{months} complete calendar months through {datetime.now(IST).date()}"])
     notes.append(["Date range", f"{six_month_start(datetime.now(IST).date(), months)} to {datetime.now(IST).date()}"])
-    notes.append(["Exact filter", "Bench dropdown = Delhi / New Delhi; Bench Type normalized to Anti Dumping / Anti-Dumping."])
-    notes.append(["Source", URL])
+    notes.append(["Exact filter", "Bench dropdown = Delhi / New Delhi; visible cause-list Bench Type matched case-insensitively and separator-insensitively."])
+    notes.append(["Source", URL])\n    notes.append(["PDF handling", "No cause-list PDFs are opened or downloaded. Only visible cause-list table rows are checked."])
     notes.append(["Important", "Check monitor.log. A failed/unverified date is not a confirmed no-match date."])
 
     # User-supplied known listings are retained as an explicit audit checklist.
@@ -269,7 +262,7 @@ def main():
         logging.info("Expected listing %s: %s", expected, "FOUND" if expected in found_dates else "NOT FOUND IN EXTRACTED ROWS")
     print(f"Completed official cause-list scan. Delhi / Anti-Dumping matches: {len(rows)}.")
     print("Check the log for dates marked 'search failed / date not verified'; those dates are not confirmed negative results.")
-    print("Reports: output/anti_dumping_bench_dates.xlsx and output/anti_dumping_bench_dates.csv")
+    print("No PDFs were opened or downloaded; only the cause-list table rows were checked.")\n    print("Reports: output/anti_dumping_bench_dates.xlsx and output/anti_dumping_bench_dates.csv")
     return 0
 
 if __name__ == "__main__":
