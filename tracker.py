@@ -32,14 +32,19 @@ class Match:
     pdf_url: str
 
 def six_month_start(end: date, months: int) -> date:
-    # Calendar-month subtraction, clamping the day to the target month's end.
-    year, month = end.year, end.month - months
-    while month <= 0:
-        year -= 1
-        month += 12
-    import calendar
-    day = min(end.day, calendar.monthrange(year, month)[1])
-    return date(year, month, day)
+    # Scan complete calendar months, including the current month.
+    # For a six-month scan ending 30-11-2026 this starts on 01-06-2026.
+    total_month = end.year * 12 + (end.month - 1) - (months - 1)
+    year, month0 = divmod(total_month, 12)
+    return date(year, month0 + 1, 1)
+
+def normalize_bench_type(value: str) -> str:
+    # CESTAT has used both "Anti Dumping" and "Anti-Dumping" spellings.
+    return re.sub(r"[^a-z0-9]", "", clean(value).casefold())
+
+def is_anti_dumping_bench_type(value: str) -> bool:
+    normalized = normalize_bench_type(value)
+    return normalized in {"antidumping", "antidumpingbench"}
 
 def clean(s: str) -> str:
     return re.sub(r"\s+", " ", s or "").strip()
@@ -123,7 +128,7 @@ def extract_matches(page, selected_bench: str, d: date) -> list[Match]:
                 continue
             bench_idx = next((i for i, h in enumerate(headers) if "bench type" in h), 1)
             bench_type = values[bench_idx] if bench_idx < len(values) else ""
-            if clean(bench_type).casefold() != "anti dumping":
+            if not is_anti_dumping_bench_type(bench_type):
                 continue
             serial = values[0] if values else ""
             uploaded = values[2] if len(values) > 2 else ""
@@ -152,9 +157,9 @@ def run_scan(months: int) -> list[Match]:
         browser = p.chromium.launch(headless=True)
         context = browser.new_context(accept_downloads=True)
         page = context.new_page()
-        page.set_default_timeout(15000)
+        page.set_default_timeout(20000)
         page.goto(URL, wait_until="domcontentloaded", timeout=60000)
-        page.wait_for_timeout(1500)
+        page.wait_for_timeout(2000)
         sel, labels, delhi_labels = find_bench_select(page)
         selected = choose_delhi(sel, labels, delhi_labels)
         logging.info("Selected official Bench option: %s", selected)
@@ -168,17 +173,26 @@ def run_scan(months: int) -> list[Match]:
             try:
                 dinput.fill(date_value)
                 click_search(page)
-                page.wait_for_timeout(700)
-                # Wait briefly for results table to refresh.
-                page.locator("table").first.wait_for(state="visible", timeout=8000)
+                # The form can refresh its results asynchronously. Allow the
+                # request/render cycle to finish before reading table rows.
+                try:
+                    page.wait_for_load_state("networkidle", timeout=7000)
+                except PlaywrightTimeout:
+                    pass
+                page.wait_for_timeout(1200)
+                body = clean(page.locator("body").inner_text()).casefold()
+                if any(term in body for term in ("captcha", "invalid captcha", "enter captcha")):
+                    raise RuntimeError("CESTAT is requesting CAPTCHA validation; this date cannot be verified automatically.")
+                tables = page.locator("table")
+                if not tables.count():
+                    raise RuntimeError("No results table was rendered after submitting the date.")
                 found = extract_matches(page, selected, current)
-                if found:
-                    logging.info("%s: %d Anti Dumping result(s)", date_value, len(found))
-                    results.extend(found)
+                logging.info("%s: %d Anti-Dumping row(s) found", date_value, len(found))
+                results.extend(found)
             except PlaywrightTimeout:
-                logging.warning("%s: no result table refresh (possibly validation / CAPTCHA / no results)", date_value)
+                logging.warning("%s: page timed out; date not verified", date_value)
             except Exception as exc:
-                logging.warning("%s: search failed: %s", date_value, exc)
+                logging.warning("%s: search failed / date not verified: %s", date_value, exc)
             current += timedelta(days=1)
             time.sleep(0.15)
         browser.close()
@@ -229,7 +243,8 @@ def main():
     logging.basicConfig(level=logging.INFO if args.verbose else logging.WARNING, format="%(levelname)s: %(message)s")
     rows = run_scan(args.months)
     write_output(rows, args.months)
-    print(f"Completed official cause-list scan. Exact Delhi / Anti Dumping matches: {len(rows)}.")
+    print(f"Completed official cause-list scan. Delhi / Anti-Dumping matches: {len(rows)}.")
+    print("Check the log for dates marked 'search failed / date not verified'; those dates are not confirmed negative results.")
     print("Reports: output/anti_dumping_bench_dates.xlsx and output/anti_dumping_bench_dates.csv")
     return 0
 
