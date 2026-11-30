@@ -105,11 +105,36 @@ def captcha_inputs(page):
     return found
 
 def click_search(page):
-    btn = page.get_by_role("button", name=re.compile("search", re.I))
+    # The CESTAT page has one visible SEARCH control beside the date field.
+    btn = page.get_by_role("button", name=re.compile(r"^\s*search\s*$", re.I))
     if btn.count():
-        btn.first.click()
-    else:
-        page.get_by_text(re.compile(r"^\s*search\s*$", re.I)).first.click()
+        btn.first.click(timeout=10000)
+        return
+    link_or_input = page.locator(
+        'input[type="submit"][value*="search" i], button:has-text("SEARCH"), a:has-text("SEARCH")'
+    ).filter(visible=True)
+    if link_or_input.count():
+        link_or_input.first.click(timeout=10000)
+        return
+    raise RuntimeError("Could not find the visible SEARCH control on the CESTAT Cause List form.")
+
+def wait_for_requested_date(page, date_value: str):
+    # Do not read an old/stale table. The page itself must show the heading
+    # for the date just submitted, e.g. CAUSELIST FOR DATE:10-08-2026.
+    expected = re.compile(
+        rf"CAUSE\s*LIST\s*FOR\s*DATE\s*:\s*{re.escape(date_value)}",
+        re.I,
+    )
+    deadline = time.monotonic() + 12
+    while time.monotonic() < deadline:
+        body = clean(page.locator("body").inner_text())
+        if expected.search(body):
+            return
+        page.wait_for_timeout(300)
+    raise RuntimeError(
+        f"CESTAT did not display the cause-list heading for {date_value}; "
+        "this date is unverified, not a confirmed no-match."
+    )
 
 def extract_matches(page, selected_bench: str, d: date) -> list[Match]:
     tables = page.locator("table")
@@ -170,20 +195,18 @@ def run_scan(months: int) -> list[Match]:
             date_value = current.strftime("%d-%m-%Y")
             try:
                 dinput.fill(date_value)
+                dinput.press("Tab")
                 click_search(page)
-                # The form can refresh its results asynchronously. Allow the
-                # request/render cycle to finish before reading table rows.
-                try:
-                    page.wait_for_load_state("networkidle", timeout=7000)
-                except PlaywrightTimeout:
-                    pass
-                page.wait_for_timeout(1200)
+                # Wait for the result heading for THIS submitted date. Do not
+                # wait for network-idle: CESTAT's page may keep background
+                # requests open even after the visible result table is ready.
+                wait_for_requested_date(page, date_value)
                 body = clean(page.locator("body").inner_text()).casefold()
                 if any(term in body for term in ("invalid captcha", "captcha is required", "please enter captcha", "enter captcha code")):
                     raise RuntimeError("CESTAT is requesting CAPTCHA validation; this date cannot be verified automatically.")
                 tables = page.locator("table")
                 if not tables.count():
-                    raise RuntimeError("No results table was rendered after submitting the date.")
+                    raise RuntimeError("No cause-list table was rendered for the requested date.")
                 found = extract_matches(page, selected, current)
                 logging.info("%s: %d Anti-Dumping row(s) found", date_value, len(found))
                 results.extend(found)
@@ -242,7 +265,7 @@ def write_output(rows: list[Match], months: int):
         counts[row.cause_list_date] = counts.get(row.cause_list_date, 0) + 1
     for expected in expected_dates:
         count = counts.get(expected, 0)
-        verification.append([expected, count, "FOUND" if count else "NOT FOUND - inspect monitor.log and official cause-list row"])
+        verification.append([expected, count, "FOUND" if count else "NOT FOUND IN EXTRACTED ROWS - check monitor.log"])
     verification.freeze_panes = "A2"
     verification.column_dimensions["A"].width = 25
     verification.column_dimensions["B"].width = 18
