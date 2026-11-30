@@ -11,7 +11,7 @@ on:
     - cron: "30 3 * * *" # 09:00 IST daily
 
 permissions:
-  contents: read
+  contents: write
 
 jobs:
   scan:
@@ -32,6 +32,21 @@ jobs:
         env:
           MONTHS: ${{ inputs.months || '6' }}
         run: python tracker.py --months "$MONTHS" --verbose
+      - name: Publish reports in repository
+        if: success()
+        run: |
+          mkdir -p results
+          cp output/anti_dumping_bench_dates.xlsx results/
+          cp output/anti_dumping_bench_dates.csv results/
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add results/
+          if git diff --cached --quiet; then
+            echo "Reports are already up to date."
+          else
+            git commit -m "Publish latest Delhi Anti-Dumping cause-list results"
+            git push
+          fi
       - name: Upload Excel and CSV report
         if: always()
         uses: actions/upload-artifact@v4
