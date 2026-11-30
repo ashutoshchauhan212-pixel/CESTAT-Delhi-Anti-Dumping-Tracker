@@ -1,4 +1,5 @@
 name: Scan CESTAT Anti-Dumping Bench
+
 on:
   workflow_dispatch:
     inputs:
@@ -7,25 +8,33 @@ on:
         required: false
         default: "6"
   schedule:
-    - cron: "30 3 * * *"
+    - cron: "30 3 * * *" # 09:00 IST daily
+
 permissions:
   contents: read
+
 jobs:
   scan:
     runs-on: ubuntu-latest
-    timeout-minutes: 20
+    timeout-minutes: 90
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
         with:
           python-version: "3.12"
-      - run: python -m pip install -r requirements.txt
-      - name: Scan public CESTAT roster notices
-        run: python tracker.py --months "\${{ github.event.inputs.months || '6' }}" --verbose
-      - name: Upload report and original sources
+      - name: Install Python dependencies
+        run: python -m pip install -r requirements.txt
+      - name: Install Chromium
+        run: python -m playwright install --with-deps chromium
+      - name: Scan official Delhi cause lists
+        env:
+          MONTHS: \${{ inputs.months || '6' }}
+        run: python tracker.py --months "$MONTHS" --verbose
+      - name: Upload Excel and CSV report
+        if: always()
         uses: actions/upload-artifact@v4
         with:
           name: cestat-delhi-anti-dumping-bench-report
           path: output/
-          if-no-files-found: error
+          if-no-files-found: warn
           retention-days: 90
