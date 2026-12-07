@@ -69,7 +69,7 @@ jobs:
             git commit -m "Publish latest Delhi Anti-Dumping cause-list results"
             # Dashboard and scan workflows may update main concurrently.
             # Rebase the report commit onto the latest remote branch before pushing.
-            git pull --rebase origin main
+            git pull --rebase -X theirs origin main
             git push origin HEAD:main
           fi
       - name: Prepare dashboard site
