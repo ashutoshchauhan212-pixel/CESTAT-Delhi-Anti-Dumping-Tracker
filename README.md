@@ -1,6 +1,6 @@
 # CESTAT Delhi — Anti-Dumping Bench Tracker
 
-A Python project that searches the official CESTAT daily cause-list form date-by-date for the Delhi / New Delhi Bench and identifies rows whose Bench Type is Anti Dumping / Anti-Dumping. The configured historical scan period is **1 January 2025 through 2 December 2025 (both dates inclusive)**. It records the cause-list date, selected Bench, Bench Type, serial number and upload date/time.
+A Python project that searches the official CESTAT daily cause-list form date-by-date for the Delhi / New Delhi Bench and identifies rows whose Bench Type is Anti Dumping / Anti-Dumping. The configured historical scan period is **1 January 2025 through 30 December 2025 (both dates inclusive)**. It records the cause-list date, selected Bench, Bench Type, serial number and upload date/time.
 
 ## Source and verification
 
@@ -17,7 +17,7 @@ Each run creates:
 - `output/anti_dumping_bench_dates.xlsx`
 - `output/pdfs/` (original cause-list PDFs successfully retrieved)
 
-The scan workflow publishes the CSV, Excel file, and PDFs to the repository and deploys the GitHub Pages dashboard. The scan is available under **Actions → Scan CESTAT Anti-Dumping Bench**. Its default start and end dates are `2025-01-01` and `2025-12-02`; both can be changed when manually dispatching the workflow. The Python script also accepts `--start-date` and `--end-date` in `YYYY-MM-DD` format. Review the workflow log for dates marked failed or unverified; those are not confirmed no-match dates.
+The scan workflow publishes the CSV, Excel file, and PDFs to the repository and deploys the GitHub Pages dashboard. The scan is available under **Actions → Scan CESTAT Anti-Dumping Bench**. Its default start and end dates are `2025-01-01` and `2025-12-30`; both can be changed when manually dispatching the workflow. The Python script also accepts `--start-date` and `--end-date` in `YYYY-MM-DD` format. Review the workflow log for dates marked failed or unverified; those are not confirmed no-match dates.
 
 ## Live dashboard
 
