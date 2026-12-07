@@ -12,7 +12,7 @@ on:
       end_date:
         description: "Inclusive end date (YYYY-MM-DD)"
         required: true
-        default: "2025-12-02"
+        default: "2025-12-30"
         type: string
   push:
     branches: [main]
@@ -51,7 +51,7 @@ jobs:
       - name: Validate Python syntax
         run: python -m py_compile tracker.py
       - name: Scan official Delhi cause lists
-        run: python tracker.py --start-date '${{ inputs.start_date || '2025-01-01' }}' --end-date '${{ inputs.end_date || '2025-12-02' }}' --verbose
+        run: python tracker.py --start-date '${{ inputs.start_date || '2025-01-01' }}' --end-date '${{ inputs.end_date || '2025-12-30' }}' --verbose
       - name: Publish reports in repository
         if: success()
         run: |
