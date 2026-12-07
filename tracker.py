@@ -33,7 +33,7 @@ class Match:
     pdf_link: str
 
 DEFAULT_START = date(2025, 1, 1)
-DEFAULT_END = date(2025, 12, 30)
+DEFAULT_END = date(2025, 12, 2)
 
 def normalize_bench_type(value: str) -> str:
     # Case-insensitive and separator-insensitive: "ANTI DUMPING",
@@ -317,8 +317,10 @@ def run_scan(start: date, end: date) -> list[Match]:
                 consecutive_failures += 1
                 logging.warning("%s: failure during %s; date NOT VERIFIED: %s", date_value, stage, exc)
             if consecutive_failures >= 3:
-                logging.error("Stopping after 3 consecutive unverified dates. Remaining dates were NOT scanned.")
-                break
+                logging.error(
+                    "Three consecutive dates are unverified. Continuing date-by-date; "
+                    "unverified dates will remain explicitly unverified in the run log."
+                )
             current += timedelta(days=1)
             time.sleep(0.2)
         browser.close()
