@@ -33,7 +33,7 @@ class Match:
     pdf_link: str
 
 DEFAULT_START = date(2025, 1, 1)
-DEFAULT_END = date(2025, 12, 2)
+DEFAULT_END = date(2025, 12, 30)
 
 def normalize_bench_type(value: str) -> str:
     # Case-insensitive and separator-insensitive: "ANTI DUMPING",
