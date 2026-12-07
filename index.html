@@ -25,12 +25,12 @@ footer{color:var(--muted);font-size:13px;padding:22px 2px}
 </style>
 </head>
 <body>
-<header><div class="eyebrow">CESTAT · Delhi Bench</div><h1>Anti-Dumping Bench Tracker</h1><p>Historical cause-list entries for 1 January 2025 to 30 December 2025, identified from the official CESTAT cause-list search.</p></header>
+<header><div class="eyebrow">CESTAT · Delhi Bench</div><h1>Anti-Dumping Bench Tracker</h1><p>Historical cause-list entries for 1 January 2025 to 2 December 2025, identified from the official CESTAT cause-list search.</p></header>
 <main>
 <div class="toolbar"><input id="search" type="search" placeholder="Search date, serial number or bench type…" aria-label="Search results"><a class="btn" href="results/anti_dumping_bench_dates.xlsx">Download Excel</a><a class="btn secondary" href="results/anti_dumping_bench_dates.csv">Download CSV</a><a class="btn secondary" href="https://cestat.gov.in/viewcauselist" target="_blank" rel="noopener">Official CESTAT</a></div>
 <section class="stats"><div class="stat"><small>Anti-Dumping entries</small><strong id="count">—</strong></div><div class="stat"><small>Cause-list dates found</small><strong id="dates">—</strong></div><div class="stat"><small>Last report update</small><strong id="updated" style="font-size:17px">—</strong></div></section>
 <section class="panel"><div class="panelhead"><strong>Delhi Anti-Dumping cause-list entries</strong><span class="status" id="status">Loading report…</span></div><div class="tablewrap"><table><thead><tr><th>Cause-list date</th><th>Cause-list PDF</th><th>Bench</th><th>Bench type</th><th>Serial no.</th><th>Uploaded date/time</th></tr></thead><tbody id="rows"></tbody></table><div class="empty" id="empty" hidden>No matching entries in this report.</div></div></section>
-<footer>Data is taken from the visible results table on the official CESTAT daily cause-list page. Official cause-list PDFs are downloaded and linked where CESTAT exposes a PDF link in the matching result row. A date that could not be verified must not be treated as a confirmed no-match. <span> Configured scan period: 01-01-2025 to 30-12-2025.</span><span id="range"></span></footer>
+<footer>Data is taken from the visible results table on the official CESTAT daily cause-list page. Official cause-list PDFs are downloaded and linked where CESTAT exposes a PDF link in the matching result row. A date that could not be verified must not be treated as a confirmed no-match. <span> Configured scan period: 01-01-2025 to 02-12-2025.</span><span id="range"></span></footer>
 </main>
 <script>
 const csvUrl='results/anti_dumping_bench_dates.csv';
