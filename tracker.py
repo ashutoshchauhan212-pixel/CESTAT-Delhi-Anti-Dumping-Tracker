@@ -32,9 +32,8 @@ class Match:
     uploaded_date_time: str
     pdf_link: str
 
-def year_start(end: date) -> date:
-    # Scan from 1 January of the current year through the current date.
-    return date(end.year, 1, 1)
+DEFAULT_START = date(2025, 1, 1)
+DEFAULT_END = date(2025, 12, 30)
 
 def normalize_bench_type(value: str) -> str:
     # Case-insensitive and separator-insensitive: "ANTI DUMPING",
@@ -265,9 +264,7 @@ def extract_matches(page, selected_bench: str, d: date) -> list[Match]:
             ))
     return matches
 
-def run_scan() -> list[Match]:
-    end = datetime.now(IST).date()
-    start = year_start(end)
+def run_scan(start: date, end: date) -> list[Match]:
     logging.info("Scanning %s through %s", start, end)
     results: list[Match] = []
     consecutive_failures = 0
@@ -333,7 +330,7 @@ def run_scan() -> list[Match]:
         key=lambda x: (datetime.strptime(x.cause_list_date, "%d-%m-%Y"), x.serial_no),
     )
 
-def write_output(rows: list[Match]):
+def write_output(rows: list[Match], start: date, end: date):
     OUT.mkdir(exist_ok=True)
     fields = list(Match.__dataclass_fields__)
     with (OUT / "anti_dumping_bench_dates.csv").open("w", newline="", encoding="utf-8-sig") as f:
@@ -359,48 +356,39 @@ def write_output(rows: list[Match]):
         ws.column_dimensions[get_column_letter(i)].width = width
     notes = wb.create_sheet("Notes")
     notes.append(["Period", "Year to date"])
-    notes.append(["Date range", f"{year_start(datetime.now(IST).date())} to {datetime.now(IST).date()}"])
+    notes.append(["Date range", f"{start.strftime('%d-%m-%Y')} to {end.strftime('%d-%m-%Y')}"])
     notes.append(["Exact filter", "Delhi Bench; Bench Type contains Anti-Dumping after case- and separator-insensitive normalisation, including suffixes such as (AD)."])
     notes.append(["Source", URL])
     notes.append(["PDF handling", "For each matching Anti-Dumping row, the workflow downloads the official PDF linked from that cause-list row when available. The PDF is published in results/pdfs and linked from the CSV, Excel, and dashboard."])
     notes.append(["Important", "Check monitor.log. A failed/unverified date is not a confirmed no-match date."])
 
-    # User-supplied known listings are retained as an explicit audit checklist.
-    # They are NOT inserted into the results unless the official cause-list
-    # search actually extracts a matching row for that date.
-    expected_dates = [
-        value for value in ("10-08-2026", "23-09-2026", "25-11-2026")
-        if year_start(datetime.now(IST).date())
-        <= datetime.strptime(value, "%d-%m-%Y").date()
-        <= datetime.now(IST).date()
-    ]
-    verification = wb.create_sheet("Expected-date check")
-    verification.append(["Expected cause-list date", "Rows extracted", "Check"])
-    counts = {}
-    for row in rows:
-        counts[row.cause_list_date] = counts.get(row.cause_list_date, 0) + 1
-    for expected in expected_dates:
-        count = counts.get(expected, 0)
-        verification.append([expected, count, "FOUND" if count else "NOT FOUND IN EXTRACTED ROWS - check monitor.log"])
-    verification.freeze_panes = "A2"
-    verification.column_dimensions["A"].width = 25
-    verification.column_dimensions["B"].width = 18
-    verification.column_dimensions["C"].width = 58
+    coverage = wb.create_sheet("Scan coverage")
+    coverage.append(["Setting", "Value"])
+    coverage.append(["Start date", start.strftime("%d-%m-%Y")])
+    coverage.append(["End date", end.strftime("%d-%m-%Y")])
+    coverage.append(["Calendar days requested", (end - start).days + 1])
+    coverage.append(["Dates with extracted Anti-Dumping rows", len({r.cause_list_date for r in rows})])
+    coverage.append(["Verification rule", "Dates marked failed or unverified in monitor.log are not confirmed no-match dates."])
+    coverage.freeze_panes = "A2"
+    coverage.column_dimensions["A"].width = 48
+    coverage.column_dimensions["B"].width = 90
     wb.save(OUT / "anti_dumping_bench_dates.xlsx")
 
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--verbose", action="store_true")
+    ap.add_argument("--start-date", type=date.fromisoformat, default=DEFAULT_START, help="Inclusive start date (YYYY-MM-DD)")
+    ap.add_argument("--end-date", type=date.fromisoformat, default=DEFAULT_END, help="Inclusive end date (YYYY-MM-DD)")
     args = ap.parse_args()
     logging.basicConfig(level=logging.INFO if args.verbose else logging.WARNING, format="%(levelname)s: %(message)s")
+    if args.end_date < args.start_date:
+        ap.error("--end-date must be on or after --start-date")
     validate_bench_matcher()
     logging.info("Bench Type matching self-test passed.")
-    rows = run_scan()
-    write_output(rows)
-    found_dates = {row.cause_list_date for row in rows}
-    for expected in ("10-08-2026", "23-09-2026", "25-11-2026"):
-        logging.info("Expected listing %s: %s", expected, "FOUND" if expected in found_dates else "NOT FOUND IN EXTRACTED ROWS")
+    rows = run_scan(args.start_date, args.end_date)
+    write_output(rows, args.start_date, args.end_date)
     print(f"Completed official cause-list scan. Delhi / Anti-Dumping matches: {len(rows)}.")
+    print(f"Requested period: {args.start_date:%d-%m-%Y} to {args.end_date:%d-%m-%Y}.")
     print("Check the log for dates marked 'search failed / date not verified'; those dates are not confirmed negative results.")
     pdf_count = len(list((OUT / "pdfs").glob("*.pdf"))) if (OUT / "pdfs").exists() else 0
     print(f"Official cause-list PDFs downloaded: {pdf_count}.")
