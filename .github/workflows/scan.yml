@@ -1,8 +1,19 @@
 name: Scan CESTAT Anti-Dumping Bench
 
-# Manual scan; scans from 1 January of the current year through today.
+# Historical scan defaults to 1 January 2025 through 30 December 2025.
 on:
   workflow_dispatch:
+    inputs:
+      start_date:
+        description: "Inclusive start date (YYYY-MM-DD)"
+        required: true
+        default: "2025-01-01"
+        type: string
+      end_date:
+        description: "Inclusive end date (YYYY-MM-DD)"
+        required: true
+        default: "2025-12-30"
+        type: string
   push:
     branches: [main]
     paths:
@@ -40,7 +51,7 @@ jobs:
       - name: Validate Python syntax
         run: python -m py_compile tracker.py
       - name: Scan official Delhi cause lists
-        run: python tracker.py --verbose
+        run: python tracker.py --start-date '${{ inputs.start_date || '2025-01-01' }}' --end-date '${{ inputs.end_date || '2025-12-30' }}' --verbose
       - name: Publish reports in repository
         if: success()
         run: |
